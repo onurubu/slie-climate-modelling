@@ -19,14 +19,14 @@
   library(microclimf)
   library(micropoint)
   library(mcera5)
-  library(tidyverse)
+  library(dplyr)
   library(ecmwfr)
   library(ncdf4)
   library(curl)
   library(keyring)
   library(abind)
   library(lubridate)
-  library(tidync)
+  # library(tidync)
   library(NicheMapR)
 }
 
@@ -405,15 +405,15 @@ ecmwfr::wf_set_key(key = cds_access_token)
 
 ## temporal extent
 {
-  st_time <- as.POSIXlt("2025-03-27 00:00", tz = "UTC")
-  en_time <- as.POSIXlt("2025-10-31 23:00", tz = "UTC")
+  st_time <- as.POSIXlt("2025-01-01 00:00", tz = "UTC")
+  en_time <- as.POSIXlt("2025-12-31 23:00", tz = "UTC")
 }
 
 ## Set a unique prefix for the filename (here based on spatial coordinates), and the file path for downloaded .nc files
 file_prefix <- "era5_temps"
 file_path <- paste0("./Data/era5_temps")
 
-## build a request (covering multiple years)
+## build a request
 req <- build_era5_request(
   xmin = xmn,
   xmax = xmx,
@@ -426,58 +426,63 @@ req <- build_era5_request(
 
 # request data
 {
-  request_era5(request = req, uid = uid, out_path = file_path, overwrite = TRUE)
+  request_era5(request = req, out_path = file_path, overwrite = TRUE)
   beepr::beep(sound = 3)
-}
-### preparing data for slie ####
+} # only need to run this once to download that data
 
-{
-  veg_new <- data.table::fread(
-    "./veg_soil_data/Vegetation data_updated_Lindiwe.csv"
-  ) %>%
-    group_by(Site) %>%
-    summarise(LIVEGET = mean(LIVEGET), MAXHGT = mean(MAXHGT))
-
-  sites_new <- data.table::fread("./veg_soil_data/Soil data_Lindiwe.csv") %>%
-    filter(Season == "March") %>%
-    group_by(Soil_type, Site) %>%
-    summarise(Stone = mean(Stone)) %>%
-    select(Site, Soil_type)
-
-  gpscoords <- data.table::fread("./ground_data/site_attributes.csv") %>%
-    rename("Site" = site)
-
-  sites <- veg_new %>%
-    full_join(., sites_new, by = join_by(Site)) %>%
-    full_join(., gpscoords, by = join_by(Site)) %>%
-    select(-elevation) %>%
-    rename(
-      "height" = MAXHGT,
-      "classification" = Soil_type,
-      "site" = Site,
-      "base_veg_cover" = LIVEGET
-    ) %>%
-    mutate(across(c(site), factor))
-}
 
 # RUNNING THE MODEL ####
 
-vegp_point <- custom_vegpoint(
-  landcover,
-  vhgt,
-  lai,
-  refldata,
-  lctype = "ESA",
-  lat = -34.550583,
-  long = 19.413889
-)
+site_data <- data.table::fread("./Data/site_data/slie_coords.csv")
 
-groundp <- create_soilpoint(
-  soildata,
-  refldata,
-  dtm,
-  landcover,
-  lat = -34.550583,
-  long = 19.413889,
-  water = 80
-)
+{
+  st_time <- as.POSIXlt("2025-03-27 00:00", tz = "UTC")
+  en_time <- as.POSIXlt("2025-10-31 23:00", tz = "UTC")
+}
+
+n <- 20
+k <- 1
+
+vegp <- create_veggrid(landcover, vhgt, lai, refldata, lctype = "ESA")
+soilc <- create_soilgrid(soildata, refldata, landcover, water = 80)
+
+for (k in 1:nrow(site_data)) {
+  clim_point <- extract_clim(
+    nc = "./Data/era5_temps/era5_temps_2025.nc",
+    long = site_data$longitude[k],
+    lat = site_data$latitude[k],
+    start_time = st_time,
+    end_time = en_time,
+    format = "microclimf"
+  )
+
+  mout <- runpointmodel(
+    clim_point,
+    reqhgt = -0.01,
+    dtm,
+    vegp,
+    soilc,
+    lat = site_data$latitude[k],
+    long = site_data$longitude[k]
+  )
+
+  dat <- mout$dfo %>%
+    select(soilm, Tg) %>%
+    cbind(mout$Tbz, clim_point$precip, clim_point$obs_time) %>%
+    rename(
+      "soil_moisture" = "soilm",
+      "ground_temp" = "Tg",
+      "1cm_below_temp" = "mout$Tbz",
+      "precipitation" = "clim_point$precip",
+      "obs_time" = "clim_point$obs_time"
+    ) %>%
+    relocate(obs_time)
+
+  dat$obs_time <- format(dat$obs_time, format = "%Y-%m-%d %H:%M:%S")
+  dat <- dat %>% mutate(obs_time = as.character(obs_time))
+
+  data.table::fwrite(
+    dat,
+    paste0("./Output/", site_data$location[k], " ", site_data$site[k], ".csv")
+  )
+}

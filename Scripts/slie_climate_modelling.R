@@ -389,7 +389,7 @@ custom_vegpoint <- function(
 # I am using my own credentials and will censor them after creating the models
 # There are found here: https://cds.climate.copernicus.eu/profile
 
-cds_access_token <- "cb7c4e9e-00c2-4749-9928-2bbc64c3a685"
+cds_access_token <- "*************************"
 
 ecmwfr::wf_set_key(key = cds_access_token)
 

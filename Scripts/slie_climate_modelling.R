@@ -17,7 +17,7 @@
   library(httr)
   library(Rcpp)
   library(microclimf)
-  library(micropoint)
+  # library(micropoint)
   library(mcera5)
   library(dplyr)
   library(ecmwfr)
@@ -26,7 +26,6 @@
   library(keyring)
   library(abind)
   library(lubridate)
-  # library(tidync)
   library(NicheMapR)
 }
 
@@ -312,74 +311,76 @@ rm(
 #### Fast Set-Up ####
 # This will only work if you have run the previous section obtaining the geographic data once and saved the respective files to your computer.
 
-landcover <- rast("./Data/geographical_data/veg_land_cover.tif")
-vhgt <- rast("./Data/geographical_data/veg_height.tif")
-lai <- rast("./Data/geographical_data/lai_mask.tif")
-soildata <- rast("./Data/geographical_data/soil_data.tif")
-dtm <- rast("./Data/geographical_data/dem.tif")
 {
-  albedo <- rast("./Data/geographical_data/albedo.tif")
-  x <- x_calc(landcover, lctype = "ESA")
-  x <- mask(x, lai)
-  refldata <- reflectance_calc(albedo, lai, x, plotprogress = TRUE)
-  rm(x, albedo)
-}
-
-custom_vegpoint <- function(
-  landcover,
-  vhgt,
-  lai,
-  refldata,
-  lctype = "ESA",
-  lat = NA,
-  long = NA
-) {
-  if (class(lat) == "logical") {
-    e <- ext(landcover)
-    xy <- data.frame(
-      x = (e$xmin + e$xmax) / 2,
-      y = (e$ymin +
-        e$ymax) /
-        2
-    )
-  } else {
-    xy <- data.frame(x = long, y = lat)
-    xy <- sf::st_as_sf(xy, coords = c("x", "y"), crs = 4326)
-    xy <- sf::st_transform(xy, crs(landcover))
-    xy <- data.frame(
-      x = sf::st_coordinates(xy)[1],
-      y = sf::st_coordinates(xy)[2]
-    )
+  landcover <- rast("./Data/geographical_data/veg_land_cover.tif")
+  vhgt <- rast("./Data/geographical_data/veg_height.tif")
+  lai <- rast("./Data/geographical_data/lai_mask.tif")
+  soildata <- rast("./Data/geographical_data/soil_data.tif")
+  dtm <- rast("./Data/geographical_data/dem.tif")
+  {
+    albedo <- rast("./Data/geographical_data/albedo.tif")
+    x <- x_calc(landcover, lctype = "ESA")
+    x <- mask(x, lai)
+    refldata <- reflectance_calc(albedo, lai, x, plotprogress = FALSE)
+    rm(x, albedo)
   }
-  reso <- res(landcover)[1]
-  xmin <- floor((xy$x - reso) / reso) * reso
-  xmax <- xmin + 2 * reso
-  ymin <- floor((xy$y - reso) / reso) * reso
-  ymax <- ymin + 2 * reso
-  e <- ext(xmin, xmax, ymin, ymax)
-  lcc <- crop(landcover, e)
-  vhgtc <- crop(vhgt, e)
-  laic <- crop(lai, e)
-  refldata$lref <- crop(refldata$lref, e)
-  vegp <- create_veggrid(lcc, vhgtc, laic, refldata, lctype)
-  x <- rast(vegp$x)
-  gsmax <- rast(vegp$gsmax)
-  clump <- rast(vegp$clump)
-  leafd <- rast(vegp$leafd)
-  leaft <- rast(vegp$leaft)
-  vegpp <- list(
-    h = extract(vhgtc, xy)[, 2],
-    pai = extract(laic, xy)[, 2],
-    x = extract(x, xy)[, 2],
-    clump = extract(clump, xy)[, 2],
-    lref = extract(refldata$lref, xy)[, 2],
-    ltra = extract(leaft, xy)[, 2],
-    leafd = extract(leafd, xy)[, 2],
-    gsmax = extract(gsmax, xy)[, 2],
-    q50 = 100
-  )
-  class(vegpp) <- "vegparams"
-  return(vegpp)
+
+  custom_vegpoint <- function(
+    landcover,
+    vhgt,
+    lai,
+    refldata,
+    lctype = "ESA",
+    lat = NA,
+    long = NA
+  ) {
+    if (class(lat) == "logical") {
+      e <- ext(landcover)
+      xy <- data.frame(
+        x = (e$xmin + e$xmax) / 2,
+        y = (e$ymin +
+          e$ymax) /
+          2
+      )
+    } else {
+      xy <- data.frame(x = long, y = lat)
+      xy <- sf::st_as_sf(xy, coords = c("x", "y"), crs = 4326)
+      xy <- sf::st_transform(xy, crs(landcover))
+      xy <- data.frame(
+        x = sf::st_coordinates(xy)[1],
+        y = sf::st_coordinates(xy)[2]
+      )
+    }
+    reso <- res(landcover)[1]
+    xmin <- floor((xy$x - reso) / reso) * reso
+    xmax <- xmin + 2 * reso
+    ymin <- floor((xy$y - reso) / reso) * reso
+    ymax <- ymin + 2 * reso
+    e <- ext(xmin, xmax, ymin, ymax)
+    lcc <- crop(landcover, e)
+    vhgtc <- crop(vhgt, e)
+    laic <- crop(lai, e)
+    refldata$lref <- crop(refldata$lref, e)
+    vegp <- create_veggrid(lcc, vhgtc, laic, refldata, lctype)
+    x <- rast(vegp$x)
+    gsmax <- rast(vegp$gsmax)
+    clump <- rast(vegp$clump)
+    leafd <- rast(vegp$leafd)
+    leaft <- rast(vegp$leaft)
+    vegpp <- list(
+      h = extract(vhgtc, xy)[, 2],
+      pai = extract(laic, xy)[, 2],
+      x = extract(x, xy)[, 2],
+      clump = extract(clump, xy)[, 2],
+      lref = extract(refldata$lref, xy)[, 2],
+      ltra = extract(leaft, xy)[, 2],
+      leafd = extract(leafd, xy)[, 2],
+      gsmax = extract(gsmax, xy)[, 2],
+      q50 = 100
+    )
+    class(vegpp) <- "vegparams"
+    return(vegpp)
+  }
 }
 
 
@@ -389,7 +390,7 @@ custom_vegpoint <- function(
 # I am using my own credentials and will censor them after creating the models
 # There are found here: https://cds.climate.copernicus.eu/profile
 
-cds_access_token <- "*************************"
+cds_access_token <- "cb7c4e9e-00c2-4749-9928-2bbc64c3a685"
 
 ecmwfr::wf_set_key(key = cds_access_token)
 
@@ -436,12 +437,9 @@ req <- build_era5_request(
 site_data <- data.table::fread("./Data/site_data/slie_coords.csv")
 
 {
-  st_time <- as.POSIXlt("2025-03-27 00:00", tz = "UTC")
-  en_time <- as.POSIXlt("2025-10-31 23:00", tz = "UTC")
+  st_time <- as.POSIXlt("2025-01-01 00:00", tz = "UTC")
+  en_time <- as.POSIXlt("2025-12-31 23:00", tz = "UTC")
 }
-
-n <- 20
-k <- 1
 
 vegp <- create_veggrid(landcover, vhgt, lai, refldata, lctype = "ESA")
 soilc <- create_soilgrid(soildata, refldata, landcover, water = 80)
@@ -483,6 +481,45 @@ for (k in 1:nrow(site_data)) {
 
   data.table::fwrite(
     dat,
-    paste0("./Output/", site_data$location[k], " ", site_data$site[k], ".csv")
+    paste0(
+      "./Output/raw/",
+      site_data$location[k],
+      " ",
+      site_data$site[k],
+      ".csv"
+    )
+  )
+}
+
+# SUMMARY STATISTICS ####
+
+temps_list <- list.files("./Output/raw")
+
+k <- 1
+
+for (k in 1:length(temps_list)) {
+  dat <- data.table::fread(paste0("./Output/raw/", temps_list[k])) %>%
+    filter(month(obs_time) > 2, month(obs_time) < 11) %>%
+    group_by(month(obs_time)) %>%
+    summarise(
+      "mean_soil_moisture" = mean(soil_moisture),
+      "max_soil_moisture" = max(soil_moisture),
+      "mean_ground_temp" = mean(ground_temp),
+      "max_ground_temp" = max(ground_temp),
+      "mean_1cm_below_temp" = mean(`1cm_below_temp`),
+      "max_1cm_below_temp" = max(`1cm_below_temp`),
+      "mean_precipitation" = mean(precipitation),
+      "max_precipitation" = max(precipitation),
+    )
+
+  data.table::fwrite(
+    dat,
+    paste0(
+      "./Output/summarised/",
+      site_data$location[k],
+      " ",
+      site_data$site[k],
+      " summarised.csv"
+    )
   )
 }
